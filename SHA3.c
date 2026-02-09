@@ -3,9 +3,28 @@
 #include <string.h>
 #include <stdlib.h>
 #include <inttypes.h>
-#include "SHA3.h"
 
-static void _UpdateState(uint64_t *state, uint64_t *inputData, size_t inputLength, int rWords, int *result, size_t outputBytes);
+
+
+#ifdef _WIN32
+#define DLL_EXPORT __declspec(dllexport)
+#else
+#define DLL_EXPORT __attribute__((visibility("default")))
+#endif
+
+
+
+/**
+ * My first implementation of family of SHA3 algorithms (SHA3_224, SHA3_256, SHA3_384, SHA3_512, SHAKE_128 and SHAKE_256).
+ *
+ *
+ * For educational purposes only, do not use in production.
+ *
+ *
+ **/
+
+
+DLL_EXPORT void UpdateState(uint64_t *state, uint64_t *inputData, size_t inputLength, int rWords, int *result, size_t outputBytes);
 
 
 /**
@@ -159,7 +178,6 @@ static void _GetFullResult(uint64_t *state, int *result, size_t expectedBytes, i
 	int current_state_row = 0;
 
 	while (total_bytes < expectedBytes){
-		_ComputeAllRounds(state);
 		while (current_bytes < roundExtractLength){
 			for (int i = 0; i < 8; i++) {
 				result[total_bytes] = (state[current_state_row] >> (i * 8)) & 0xFF;
@@ -173,6 +191,7 @@ static void _GetFullResult(uint64_t *state, int *result, size_t expectedBytes, i
 			}
 			current_state_row++;
 		}
+		_ComputeAllRounds(state);
 		current_state_row = 0;
 		current_bytes = 0;
 	}
@@ -245,19 +264,28 @@ static void _Keccak(char *input, size_t d, int r, uint64_t domainSeparation){
 	size_t allocatedBuffer = r;
 	size_t usedBuffer = 0;
 	uint64_t *inputBuffer = (uint64_t*)malloc(r * sizeof(uint64_t));
+	if (inputBuffer == NULL){
+		return;
+	}
+
 	size_t currentlyProcessed = 0;
 
 	memset(state, 0, sizeof(state));
 	memset(inputBuffer, 0, r * sizeof(uint64_t));
 
-	size_t allocatedResult = ((d/(8*r))+1)*r*8;
 
-	int result[allocatedResult];
+	size_t ResultSize = ((d/(8*r))+1)*r*8;
+
+	int *result = (int*)malloc(ResultSize * sizeof(int));
+	if (result == NULL){
+		return;
+	}
+
 	memset(result, 0, sizeof(result));
 
 	_PrepareInput(input, inputBuffer, &allocatedBuffer, &usedBuffer, r, 1, domainSeparation);
 
-	_UpdateState(state, inputBuffer, allocatedBuffer, r, result, d);
+	UpdateState(state, inputBuffer, allocatedBuffer, r, result, d);
 
 
 	for (int i = 0; i < d; i++){
@@ -265,6 +293,7 @@ static void _Keccak(char *input, size_t d, int r, uint64_t domainSeparation){
 	}
 
 	free(inputBuffer);
+	free(result);
 
 }
 
@@ -358,7 +387,7 @@ void SHAKE_256(char *input, size_t outputBytes){
  * outputBytes: expected length of output
  *
  * */
-static void _UpdateState(uint64_t *state, uint64_t *inputBuffer, size_t inputLength, int rWords, int *result, size_t outputBytes){
+void UpdateState(uint64_t *state, uint64_t *inputBuffer, size_t inputLength, int rWords, int *result, size_t outputBytes){
 	size_t processedInput = 0;
 	size_t computedOutputLength = 0;
 
@@ -367,6 +396,7 @@ static void _UpdateState(uint64_t *state, uint64_t *inputBuffer, size_t inputLen
 			state[i] ^= inputBuffer[processedInput];
 			processedInput++;
 		}
+		_ComputeAllRounds(state);
 	}
 
 	_GetFullResult(state, result, outputBytes, rWords*8);
@@ -374,13 +404,57 @@ static void _UpdateState(uint64_t *state, uint64_t *inputBuffer, size_t inputLen
 }
 
 
-int main(){
-	char *input = "";
-//	SHA3_224(input);
-//	printf("\n");
+int main(int argc, char *argv[]){
+	if (argc < 2){
+		perror("Not enough arguments");
+		return 1;
+	} else if (argc > 4){
+		perror("Too many arguments");
+		return 1;
+	}
 
-	SHAKE_128(input, 10000);
 
+	char *input;
+	if (argc < 3){
+		input = "";
+	} else {
+		input = malloc(strlen(argv[2]) + 1);
+		if (input == NULL) {
+			perror("Failed to allocate memory");
+			return 1;
+		}
+		strcpy(input, argv[2]);
+	}
+
+	int outputLength = 0;
+	if (argc == 4) {
+		char *endptr;
+		outputLength = strtol(argv[3], &endptr, 10);
+		if (*endptr) {
+			perror("Invalid output length");
+			free(input);
+			return 1; // exit the program
+		}
+	}
+
+	if (strcmp(argv[1], "SHA3_224") == 0){
+		SHA3_224(input);
+	} else if (strcmp(argv[1], "SHA3_256") == 0){
+		SHA3_256(input);
+	} else if (strcmp(argv[1], "SHA3_384") == 0){
+		SHA3_384(input);
+	} else if (strcmp(argv[1], "SHA3_512") == 0){
+		SHA3_512(input);
+	} else if (strcmp(argv[1], "SHAKE_128") == 0){
+		SHAKE_128(input, outputLength);
+	} else if (strcmp(argv[1], "SHAKE_256") == 0){
+		SHAKE_256(input, outputLength);
+	} else {
+		perror("Invalid algorithm");
+		return 1;
+	}
+
+	printf("\n");
 
 }
 
